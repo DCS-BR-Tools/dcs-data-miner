@@ -30,18 +30,6 @@ const basePipeline = [
       'callsigns': 1
     }
   }, {
-    '$lookup': {
-      'from': 'UnitOperators',
-      'localField': 'type',
-      'foreignField': 'type',
-      'as': 'operators'
-    }
-  }, {
-    '$unwind': {
-      'path': '$operators',
-      'preserveNullAndEmptyArrays': true
-    },
-  }, {
     '$project': {
       '_id': 0,
       'type': 1,
@@ -62,7 +50,6 @@ const basePipeline = [
       'panelRadio': 1,
       'radio': 1,
       'ammoType': 1,
-      'operators':  { '$ifNull': [ "$operators.operators", {}]},
       'maxAlt': 1,
       'cruiseSpeed': 1,
       'shape': 1,
