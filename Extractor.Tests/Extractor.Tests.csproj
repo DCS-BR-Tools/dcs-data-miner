@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Extractor\Connection.cs" Link="Connection.cs" />
+    <Compile Include="..\Extractor\Setup.cs" Link="Setup.cs" />
+    <Compile Include="..\Extractor\Discovery.cs" Link="Discovery.cs" />
+    <Compile Include="..\Extractor\ConnectionWorkflow.cs" Link="ConnectionWorkflow.cs" />
+    <Compile Include="..\Extractor\ModScanner.cs" Link="ModScanner.cs" />
+    <Compile Include="..\Extractor\UnitExtractor.cs" Link="UnitExtractor.cs" />
+    <Compile Include="..\Extractor\BriefingRoomProjection.cs" Link="BriefingRoomProjection.cs" />
+    <Compile Include="..\Extractor\UnitExport.cs" Link="UnitExport.cs" />
+    <Compile Include="..\Extractor\OperatorCatalog.cs" Link="OperatorCatalog.cs" />
+    <EmbeddedResource Include="..\legacy\customDataSets\UnitOperators.json" LogicalName="Extractor.OperatorData.UnitOperators.json" />
+    <EmbeddedResource Include="..\legacy\customDataSets\UnitOperatorsMods.json" LogicalName="Extractor.OperatorData.UnitOperatorsMods.json" />
+  </ItemGroup>
+</Project>

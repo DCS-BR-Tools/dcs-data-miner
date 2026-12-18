@@ -1,0 +1,496 @@
+@namespace Extractor
+@implements IDisposable
+
+<section class="setup-step" aria-labelledby="mods-heading">
+    <h2 id="mods-heading">1. Scan for mods</h2>
+    <p>Query the running DCS miner for loaded modules with units. No mod folders are scanned.</p>
+    <p class="text-muted">Modules are grouped by their DCS source paths. Mods installed inside DCS appear under DCS modules; unknown sources are listed with mods for review.</p>
+    <div class="actions">
+        <button class="btn btn-primary" @onclick="DiscoverMods" disabled="@(scanning || extracting)">@(scanning ? "Scanning..." : "Scan for mods")</button>
+    </div>
+    @if (!string.IsNullOrEmpty(scanError) && selectedMods.Count == 0 && selectedInstallationModules.Count == 0 && !includeUnassigned)
+    {
+        <div class="alert alert-danger" role="alert">@scanError</div>
+    }
+    @if (discovery != null)
+    {
+        <fieldset disabled="@(scanning || extracting)">
+            <legend class="selection-legend">Mods</legend>
+            <div class="actions">
+                <button type="button" class="btn btn-outline-secondary" @onclick="SelectAllMods"
+                        disabled="@(!discovery.Mods.Any(mod => mod.Categories.Count > 0))">Select all mods</button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="ClearMods"
+                        disabled="@(selectedMods.Count == 0)">Clear mods</button>
+            </div>
+            @if (!discovery.Mods.Any(mod => mod.Categories.Count > 0))
+            {
+                <p>No mod candidates with units were reported by DCS.</p>
+            }
+            @foreach (var mod in discovery.Mods.Where(mod => mod.Categories.Count > 0))
+            {
+                <label class="form-check">
+                    <input class="form-check-input" type="checkbox" checked="@selectedMods.Contains(mod.Id)"
+                           @onchange="e => ModChanged(mod.Id, e, false)" />
+                    <span class="form-check-label">@mod.Id</span>
+                    @if (mod.HasUncertainSources) { <span class="text-muted"> (some source paths need review)</span> }
+                </label>
+            }
+        </fieldset>
+        <details class="diagnostic-details">
+            <summary>DCS modules</summary>
+            <fieldset disabled="@(scanning || extracting)">
+                <legend class="selection-legend">Select DCS modules</legend>
+                <p class="text-muted">Installation-relative content; this can include mods installed inside DCS.</p>
+                <div class="actions">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="SelectAllInstallationModules"
+                            disabled="@(discovery.MissingOriginCount == 0 && !discovery.Mods.Any(mod => mod.InstallationCategories.Count > 0))">Select all DCS modules</button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="ClearInstallationModules"
+                            disabled="@(selectedInstallationModules.Count == 0 && !includeUnassigned)">Clear DCS modules</button>
+                </div>
+                @if (discovery.MissingOriginCount > 0)
+                {
+                    <label class="form-check">
+                        <input class="form-check-input" type="checkbox" checked="@includeUnassigned"
+                               @onchange="UnassignedChanged" />
+                        <span class="form-check-label">Base game (@discovery.MissingOriginCount entries)</span>
+                    </label>
+                }
+                @if (discovery.MissingOriginCount == 0 && !discovery.Mods.Any(mod => mod.InstallationCategories.Count > 0))
+                {
+                    <p>No DCS installation modules with units were reported.</p>
+                }
+                @foreach (var mod in discovery.Mods.Where(mod => mod.InstallationCategories.Count > 0))
+                {
+                    <label class="form-check">
+                        <input class="form-check-input" type="checkbox" checked="@selectedInstallationModules.Contains(mod.Id)"
+                               @onchange="e => ModChanged(mod.Id, e, true)" />
+                        <span class="form-check-label">@mod.Id</span>
+                    </label>
+                }
+            </fieldset>
+        </details>
+    }
+</section>
+
+@if (selectedMods.Count > 0 || selectedInstallationModules.Count > 0 || includeUnassigned)
+{
+    <section class="setup-step" aria-labelledby="types-heading">
+        <h2 id="types-heading">2. Choose unit types</h2>
+        <fieldset disabled="@(scanning || extracting)">
+            <legend class="selection-legend">Available for the selected modules</legend>
+            <p class="text-muted">Scanning for review is optional. If skipped, export scans these selections automatically.</p>
+            <div class="actions">
+                <button type="button" class="btn btn-outline-secondary" @onclick="SelectAllCategories"
+                        disabled="@(!categories.Any(category => CategoryAvailable(category.Id)))">Select all available</button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="ClearCategories"
+                        disabled="@(selectedCategories.Count == 0)">Clear categories</button>
+            </div>
+            @foreach (var category in categories)
+            {
+                var available = CategoryAvailable(category.Id);
+                <label class="form-check">
+                    <input class="form-check-input" type="checkbox" disabled="@(!available)"
+                           checked="@selectedCategories.Contains(category.Id)"
+                           @onchange="e => CategoryChanged(category.Id, e)" />
+                    <span class="form-check-label">@category.Label</span>
+                </label>
+            }
+        </fieldset>
+        <div class="actions">
+            <button class="btn btn-primary" @onclick="ScanUnits"
+                    disabled="@(scanning || extracting || selectedCategories.Count == 0)">@(scanning ? "Scanning..." : "Scan selected units (optional)")</button>
+        </div>
+        @if (!string.IsNullOrEmpty(scanError))
+        {
+            <div class="alert alert-danger" role="alert">@scanError</div>
+        }
+    </section>
+}
+
+@if (review != null)
+{
+    <section class="setup-step" aria-labelledby="review-heading">
+        <h2 id="review-heading">3. Review units</h2>
+        <p>Found @review.Units.Count selected unit entries. All listed units will be exported; no data has been written yet.</p>
+        @if (review.MissingTypeCount > 0)
+        {
+            <p class="check-attention">@review.MissingTypeCount selected entries had no unit type and could not be shown.</p>
+        }
+        @if (review.ExcludedInstallationCount > 0)
+        {
+            <p class="check-attention">@review.ExcludedInstallationCount entries from DCS installation paths were excluded.</p>
+        }
+        @if (review.ExcludedOtherSourcesCount > 0)
+        {
+            <p class="check-attention">@review.ExcludedOtherSourcesCount entries from unselected mod or unknown paths were excluded.</p>
+        }
+        @if (review.Units.Any(unit => unit.UncertainSource))
+        {
+            <p class="check-attention">Some entries have unknown source paths; review their ownership.</p>
+        }
+        @if (review.Units.Count > 0)
+        {
+            <div class="unit-results">
+                <table class="table table-sm">
+                    <thead><tr><th scope="col">Unit type</th><th scope="col">Name</th><th scope="col">Module</th><th scope="col">Category</th></tr></thead>
+                    <tbody>
+                    @foreach (var unit in review.Units)
+                    {
+                        <tr><td>@unit.Type</td><td>@unit.DisplayName</td><td>@(string.IsNullOrEmpty(unit.Module) ? "Base game (no module ID)" : unit.Module + (unit.UncertainSource ? " (source unknown)" : ""))</td><td>@CategoryLabel(unit.Category)</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+<section class="setup-step" aria-labelledby="output-heading">
+    <h2 id="output-heading">4. Extract and export</h2>
+    <div class="form-group">
+        <label for="output-format">Output format</label>
+        <select id="output-format" class="form-select" @bind="outputFormat" disabled="@extracting">
+            <option value="briefing-room">BriefingRoom JSON</option>
+            <option value="raw">Raw JSON snapshot</option>
+        </select>
+    </div>
+    <div class="form-group">
+        <label for="output-folder">Export parent folder</label>
+        <div class="input-group">
+            <input id="output-folder" class="form-control" @bind="outputFolder" @bind:event="oninput" disabled="@extracting" />
+            <button class="btn btn-outline-secondary" @onclick="BrowseOutput" disabled="@extracting">Browse...</button>
+        </div>
+        <p class="text-muted">Each successful export is saved in a new timestamped folder here. Nothing in BriefingRoom is changed.</p>
+    </div>
+    <div class="actions">
+        <button class="btn btn-primary" @onclick="Extract"
+                disabled="@(scanning || extracting || selectedCategories.Count == 0 || (review != null && (review.Units.Count == 0 || review.MissingTypeCount != 0)))">
+            @(extracting ? "Extracting and saving..." : "Extract and export selected units")
+        </button>
+    </div>
+    @if (!string.IsNullOrEmpty(extractionStatus))
+    {
+        <p role="status">@extractionStatus</p>
+    }
+    @if (!string.IsNullOrEmpty(exportError))
+    {
+        <div class="alert alert-danger" role="alert">@exportError</div>
+    }
+    @if (lastExport != null)
+    {
+        <p>Exported @lastExport.FileCount files to <strong>@lastExport.Folder</strong>. Review the folder, then move its contents into BriefingRoom when ready.</p>
+        <button type="button" class="btn btn-outline-primary" @onclick="OpenExportFolder">Open export folder</button>
+        @if (lastExport.PlaceholderCount > 0)
+        {
+            <p class="check-attention">@lastExport.PlaceholderCount BRInfo entries have empty families and default flags. Complete them before using these units in missions.</p>
+        }
+        @if (lastExport.MissingOperatorCount > 0)
+        {
+            <p class="check-attention">@lastExport.MissingOperatorCount units have no matching curated operator data. Add their operator/date ranges to BRInfo before using them in missions.</p>
+        }
+        @if (lastExport.SanitizedValues > 0)
+        {
+            <p class="check-attention">@lastExport.SanitizedValues unsupported or invalid values were removed during extraction. Review the export before relying on it.</p>
+        }
+    }
+</section>
+
+@code {
+    private static readonly (string Id, string Label)[] categories =
+    [
+        ("planes", "Aircraft"),
+        ("helicopters", "Helicopters"),
+        ("vehicles", "Ground vehicles"),
+        ("ships", "Ships")
+    ];
+    private readonly HashSet<string> selectedMods = new(StringComparer.Ordinal);
+    private readonly HashSet<string> selectedInstallationModules = new(StringComparer.Ordinal);
+    private readonly HashSet<string> selectedCategories = new(StringComparer.Ordinal);
+    private ModDiscoveryResult? discovery;
+    private UnitScanResult? review;
+    private string scanError = "";
+    private string outputFormat = "briefing-room";
+    private string outputFolder = "";
+    private bool scanning;
+    private bool extracting;
+    private bool includeUnassigned;
+    private int scanGeneration;
+    private SavedUnitExport? lastExport;
+    private string extractionStatus = "";
+    private string exportError = "";
+    private CancellationTokenSource? extractionCancellation;
+
+    public void Reset()
+    {
+        scanGeneration++;
+        scanning = false;
+        discovery = null;
+        review = null;
+        ClearExtraction();
+        scanError = "";
+        selectedMods.Clear();
+        selectedInstallationModules.Clear();
+        selectedCategories.Clear();
+        includeUnassigned = false;
+    }
+
+    private async Task DiscoverMods()
+    {
+        Reset();
+        var generation = scanGeneration;
+        scanning = true;
+        try
+        {
+            var result = await ModScanner.DiscoverAsync();
+            if (generation == scanGeneration) discovery = result;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException or ArgumentException or OverflowException)
+        {
+            if (generation == scanGeneration) scanError = $"Mod scan failed: {ex.Message}";
+        }
+        finally
+        {
+            if (generation == scanGeneration) scanning = false;
+        }
+    }
+
+    private async Task ScanUnits()
+    {
+        await ScanUnitsAsync(false);
+    }
+
+    private async Task ScanUnitsAsync(bool forExport)
+    {
+        var generation = ++scanGeneration;
+        scanning = true;
+        review = null;
+        ClearExtraction();
+        if (forExport)
+        {
+            extractionStatus = "Scanning selected units for export...";
+            await InvokeAsync(StateHasChanged);
+        }
+        scanError = "";
+        try
+        {
+            var result = await ModScanner.ScanAsync(selectedMods.ToArray(), selectedInstallationModules.ToArray(),
+                selectedCategories.ToArray(), discovery!.Profile, includeUnassigned);
+            if (generation == scanGeneration) review = result;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException or ArgumentException or OverflowException)
+        {
+            if (generation == scanGeneration) scanError = $"Unit scan failed; no results were retained: {ex.Message}";
+        }
+        finally
+        {
+            if (generation == scanGeneration) scanning = false;
+        }
+    }
+
+    private void ModChanged(string id, ChangeEventArgs args, bool installation)
+    {
+        if (args.Value is not bool selected)
+        {
+            scanError = "Could not read the module selection.";
+            return;
+        }
+        var selection = installation ? selectedInstallationModules : selectedMods;
+        if (selected) selection.Add(id);
+        else selection.Remove(id);
+        SelectionsChanged();
+    }
+
+    private void CategoryChanged(string id, ChangeEventArgs args)
+    {
+        if (args.Value is not bool selected)
+        {
+            scanError = "Could not read the unit category selection.";
+            return;
+        }
+        if (selected) selectedCategories.Add(id);
+        else selectedCategories.Remove(id);
+        SelectionsChanged();
+    }
+
+    private void UnassignedChanged(ChangeEventArgs args)
+    {
+        if (args.Value is not bool selected)
+        {
+            scanError = "Could not read the unassigned unit selection.";
+            return;
+        }
+        includeUnassigned = selected;
+        SelectionsChanged();
+    }
+
+    private void SelectAllMods()
+    {
+        if (discovery == null) return;
+        selectedMods.UnionWith(discovery.Mods.Where(mod => mod.Categories.Count > 0).Select(mod => mod.Id));
+        SelectionsChanged();
+    }
+
+    private void ClearMods()
+    {
+        selectedMods.Clear();
+        SelectionsChanged();
+    }
+
+    private void SelectAllInstallationModules()
+    {
+        if (discovery == null) return;
+        selectedInstallationModules.UnionWith(discovery.Mods
+            .Where(mod => mod.InstallationCategories.Count > 0).Select(mod => mod.Id));
+        includeUnassigned = discovery.MissingOriginCount > 0;
+        SelectionsChanged();
+    }
+
+    private void ClearInstallationModules()
+    {
+        selectedInstallationModules.Clear();
+        includeUnassigned = false;
+        SelectionsChanged();
+    }
+
+    private void SelectAllCategories()
+    {
+        selectedCategories.UnionWith(categories.Where(category => CategoryAvailable(category.Id))
+            .Select(category => category.Id));
+        SelectionsChanged();
+    }
+
+    private void ClearCategories()
+    {
+        selectedCategories.Clear();
+        SelectionsChanged();
+    }
+
+    private void SelectionsChanged()
+    {
+        selectedCategories.RemoveWhere(category => !CategoryAvailable(category));
+        review = null;
+        ClearExtraction();
+        scanError = "";
+    }
+
+    private bool CategoryAvailable(string category) =>
+        discovery != null && ((includeUnassigned && discovery.UnassignedCategories.Contains(category)) ||
+            discovery.Mods.Any(mod =>
+                (selectedMods.Contains(mod.Id) && mod.Categories.Contains(category)) ||
+                (selectedInstallationModules.Contains(mod.Id) && mod.InstallationCategories.Contains(category))));
+
+    private static string CategoryLabel(string category) =>
+        categories.First(item => item.Id == category).Label;
+
+    private void BrowseOutput()
+    {
+        using var dialog = new FolderBrowserDialog
+        {
+            Description = "Select the output folder",
+            UseDescriptionForTitle = true
+        };
+        if (dialog.ShowDialog() == DialogResult.OK)
+        {
+            outputFolder = dialog.SelectedPath;
+        }
+    }
+
+    private void OpenExportFolder()
+    {
+        if (lastExport == null) return;
+        try
+        {
+            if (!Directory.Exists(lastExport.Folder))
+                throw new DirectoryNotFoundException($"Export folder no longer exists: {lastExport.Folder}");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = lastExport.Folder,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or System.Security.SecurityException)
+        {
+            exportError = $"Could not open the export folder: {ex.Message}";
+        }
+    }
+
+    private void ClearExtraction()
+    {
+        extractionCancellation?.Cancel();
+        extractionCancellation?.Dispose();
+        extractionCancellation = null;
+        lastExport = null;
+        extracting = false;
+        extractionStatus = "";
+        exportError = "";
+    }
+
+    private async Task Extract()
+    {
+        if (discovery == null || selectedCategories.Count == 0) return;
+        if (review == null)
+        {
+            await ScanUnitsAsync(true);
+            if (review == null)
+            {
+                extractionStatus = "The automatic scan did not complete; no export was created.";
+                return;
+            }
+        }
+        if (review.Units.Count == 0)
+        {
+            exportError = "Export stopped: the scan found no units for the selected modules and categories.";
+            return;
+        }
+        if (review.MissingTypeCount != 0)
+        {
+            exportError = $"Export stopped: {review.MissingTypeCount} selected entries have no unit type.";
+            return;
+        }
+        extractionStatus = "Unit scan complete; starting extraction...";
+        var generation = ++scanGeneration;
+        ClearExtraction();
+        extracting = true;
+        var cancellation = new CancellationTokenSource();
+        extractionCancellation = cancellation;
+        try
+        {
+            var progress = new Progress<ExtractionProgress>(update =>
+            {
+                if (generation != scanGeneration || !extracting) return;
+                extractionStatus = $"Extracted {update.Completed} of {update.Total}" +
+                    (update.Unit.Length == 0 ? "." : $"; reading {update.Unit}.");
+                _ = InvokeAsync(StateHasChanged);
+            });
+            var result = await UnitExtractor.ExtractAsync(review.Units, discovery.Profile, progress, cancellation.Token);
+            if (generation != scanGeneration) return;
+            extractionStatus = $"Extracted {result.Units.Count} units from DCS {result.DcsVersion}; saving export...";
+            await InvokeAsync(StateHasChanged);
+            var saved = UnitExport.SaveNew(result, discovery.Profile, outputFolder, outputFormat == "briefing-room");
+            if (generation == scanGeneration)
+            {
+                lastExport = saved;
+                extractionStatus = $"Extracted and saved {result.Units.Count} units from DCS {result.DcsVersion}.";
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or OverflowException or System.Security.SecurityException)
+        {
+            if (generation == scanGeneration) exportError = $"Extraction/export failed; no final export folder was published: {ex.Message}";
+        }
+        finally
+        {
+            if (generation == scanGeneration)
+            {
+                extracting = false;
+                extractionCancellation?.Dispose();
+                extractionCancellation = null;
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        scanGeneration++;
+        ClearExtraction();
+    }
+}

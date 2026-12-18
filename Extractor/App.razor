@@ -1,0 +1,384 @@
+@namespace Extractor
+
+<header class="extractor-header">
+    <h1>DCS Data Miner</h1>
+    <span>@(workflow.SelectionPage ? "Extraction selection" : "Connection setup")</span>
+</header>
+
+<main class="extractor-content">
+  <div hidden="@(!workflow.SelectionPage)">
+    <div class="actions">
+        <button class="btn btn-outline-primary" @onclick="workflow.ShowConnection">Back to connection</button>
+    </div>
+    <ExtractionSelection @ref="selection" />
+  </div>
+  <div hidden="@workflow.SelectionPage">
+    <p>Follow the checks below to connect and prepare DCS.</p>
+    <section class="setup-step" aria-labelledby="connection-heading">
+        <h2 id="connection-heading"><span class="step-number">1</span> Check connection</h2>
+        <div class="check-list" role="status" aria-live="polite">
+            <div class="check-row">
+                <strong>GUI environment</strong>
+                <span class="@ConnectionClass(guiResult)">@(checking ? "Checking..." : guiResult == null ? "Not checked" : guiResult.Connected ? guiResult.Message : "Unavailable — start DCS or inspect setup.")</span>
+            </div>
+            <div class="check-row">
+                <strong>Mission environment</strong>
+                <span class="@ConnectionClass(missionResult)">@(checking ? "Checking..." : missionResult == null ? "Not checked" : missionResult.Connected ? "Connected." : "Unavailable — start a mission or inspect setup.")</span>
+            </div>
+        </div>
+        <div class="actions">
+            <button class="btn btn-primary" @onclick="CheckConnection" disabled="@checking">Check connection</button>
+            @if (workflow.CanContinue)
+            {
+                <button class="btn btn-primary" @onclick="workflow.Continue">Continue to selection</button>
+            }
+            @if (workflow.GuiConnected == true)
+            {
+                <button class="btn btn-outline-primary" @onclick="ToggleSetup">@(workflow.ShowSetup ? "Hide setup options" : "Manage setup")</button>
+            }
+        </div>
+        @if (workflow.GuiConnected == true && !workflow.MissionConnected)
+        {
+            <p class="mb-0">A running mission connection is required before continuing.</p>
+        }
+        @if (!workflow.ShowSetup)
+        {
+            <details class="diagnostic-details">
+                <summary>See more: connection details</summary>
+                <pre>@connectionText</pre>
+            </details>
+        }
+    </section>
+
+    @if (workflow.ShowSetup)
+    {
+    <section class="setup-step" aria-labelledby="locations-heading">
+        <h2 id="locations-heading"><span class="step-number">2</span> Verify DCS locations</h2>
+        <p>Check that these paths belong to the DCS instance you want to use.</p>
+        @if (!string.IsNullOrEmpty(locationMessages))
+        {
+            <div class="alert alert-warning status-text" role="status">@locationMessages</div>
+        }
+        <div class="form-group">
+            <label for="profile">Saved Games profile</label>
+            <div class="input-group">
+                <input id="profile" class="form-control" list="profiles" @bind="profile" @bind:event="oninput" @bind:after="ProfileEdited" />
+                <datalist id="profiles">
+                    @foreach (var candidate in profiles)
+                    {
+                        <option value="@candidate"></option>
+                    }
+                </datalist>
+                <button class="btn btn-outline-secondary" @onclick="BrowseProfile">Browse...</button>
+            </div>
+            <small class="form-text text-muted">@profileSource</small>
+        </div>
+        <div class="form-group">
+            <label for="installation">DCS installation folder</label>
+            <div class="input-group">
+                <input id="installation" class="form-control" list="installations" @bind="installation" @bind:event="oninput" @bind:after="InstallationEdited" />
+                <datalist id="installations">
+                    @foreach (var candidate in installations)
+                    {
+                        <option value="@candidate"></option>
+                    }
+                </datalist>
+                <button class="btn btn-outline-secondary" @onclick="BrowseInstallation">Browse...</button>
+            </div>
+            <small class="form-text text-muted">@installationSource</small>
+        </div>
+        <div class="actions">
+            <button class="btn btn-outline-primary" @onclick="DetectLocations" disabled="@checking">Detect locations</button>
+        </div>
+    </section>
+
+    <section class="setup-step" aria-labelledby="setup-heading">
+        <h2 id="setup-heading"><span class="step-number">3</span> Check and manage setup</h2>
+        <div class="check-list" role="status" aria-live="polite">
+            @if (report == null)
+            {
+                <p class="mb-0">@setupSummary</p>
+            }
+            else
+            {
+                @foreach (var check in report.Checks)
+                {
+                    <div class="check-row">
+                        <strong>@check.Name</strong>
+                        <span class="@(check.NeedsAttention ? "check-attention" : "check-ok")">@check.Summary</span>
+                    </div>
+                }
+            }
+        </div>
+        <div class="actions">
+            <button class="btn btn-primary" @onclick="Inspect">Inspect setup</button>
+            <button class="btn btn-primary" @onclick="Repair" disabled="@(report == null || report.Changes.Count == 0)">Repair selected setup...</button>
+            <button class="btn btn-outline-danger" @onclick="Uninstall">Uninstall miner hooks...</button>
+        </div>
+        <div class="form-check">
+            <input id="remove-loader" class="form-check-input" type="checkbox" @bind="removeMissionLoader" />
+            <label class="form-check-label" for="remove-loader">Also remove the miner loader from MissionScripting.lua during uninstall</label>
+        </div>
+        <details class="diagnostic-details">
+            <summary>See more: diagnostic details</summary>
+            <h3>Connection</h3>
+            <pre>@connectionText</pre>
+            <h3>Setup</h3>
+            <pre>@(string.IsNullOrWhiteSpace(diagnostics) ? "No setup details yet." : diagnostics)</pre>
+        </details>
+    </section>
+    }
+  </div>
+</main>
+
+@code {
+    private List<string> profiles = [];
+    private List<string> installations = [];
+    private DiscoveryResult? discovery;
+    private string profile = "";
+    private string installation = "";
+    private string? connectedProfile;
+    private string profileSource = "Choose the active profile, or enter a custom path.";
+    private string installationSource = "Choose the installation used by that profile, or enter a custom path.";
+    private string connectionText = "Checking GUI and mission endpoints...";
+    private ConnectionResult? guiResult;
+    private ConnectionResult? missionResult;
+    private string diagnostics = "";
+    private string setupSummary = "Not yet checked.";
+    private string locationMessages = "";
+    private bool checking;
+    private bool removeMissionLoader;
+    private readonly ConnectionWorkflow workflow = new();
+    private ExtractionSelection? selection;
+    private SetupReport? report;
+    private string inspectedProfile = "";
+    private string inspectedInstallation = "";
+    private static string HooksDirectory => Path.Combine(AppContext.BaseDirectory, "Hooks");
+    private string ConnectionClass(ConnectionResult? result) =>
+        checking || result == null ? "" : result.Connected ? "check-ok" : "check-attention";
+
+    protected override void OnInitialized() => DetectLocations();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await CheckConnection();
+            StateHasChanged();
+        }
+    }
+
+    private void DetectLocations()
+    {
+        try
+        {
+            discovery = Discovery.Find();
+            profiles = discovery.Profiles;
+            installations = discovery.Installations;
+            if (string.IsNullOrWhiteSpace(installation))
+            {
+                if (discovery.RunningInstallations.Count == 1)
+                {
+                    installation = discovery.RunningInstallations[0];
+                    installationSource = "Detected from the running DCS process. Verify before making changes.";
+                }
+                else if (discovery.RunningProcessCount == 0 && installations.Count == 1)
+                {
+                    installation = installations[0];
+                    installationSource = "Only one installation was found in the searched locations. Verify before making changes.";
+                }
+            }
+            locationMessages = string.Join("\n\n", discovery.Messages);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or Win32Exception)
+        {
+            locationMessages = $"Location detection failed: {ex.Message}";
+        }
+    }
+
+    private async Task CheckConnection()
+    {
+        checking = true;
+        selection?.Reset();
+        workflow.BeginCheck();
+        guiResult = null;
+        missionResult = null;
+        connectedProfile = null;
+        connectionText = "Checking GUI and mission endpoints...";
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            var results = await Task.WhenAll(Connection.CheckAsync(1234, true), Connection.CheckAsync(1235, false));
+            guiResult = results[0];
+            missionResult = results[1];
+            connectionText = $"GUI: {results[0].Message}\nMission: {results[1].Message}" +
+                (results[1].Connected ? "" : "\nA running mission is required for the mission endpoint.");
+            if (results[0].Connected)
+            {
+                var activeProfile = await Connection.GetProfileAsync();
+                if (activeProfile.Connected)
+                {
+                    connectedProfile = activeProfile.Message;
+                    connectionText += $"\nConnected GUI profile: {activeProfile.Message}";
+                    if (!profiles.Contains(activeProfile.Message, StringComparer.OrdinalIgnoreCase))
+                        profiles.Add(activeProfile.Message);
+                    if (string.IsNullOrWhiteSpace(profile))
+                    {
+                        profile = activeProfile.Message;
+                        profileSource = "Reported by the connected GUI endpoint. Verify before making changes.";
+                    }
+                    else
+                        ProfileEdited();
+                }
+                else
+                    connectionText += $"\n{activeProfile.Message}";
+            }
+            if (string.IsNullOrWhiteSpace(profile) && profiles.Count == 1)
+            {
+                profile = profiles[0];
+                profileSource = "Only one profile was found. Verify before making changes.";
+            }
+            workflow.CompleteCheck(results[0].Connected, results[1].Connected);
+            if (!results[0].Connected)
+            {
+                if (!string.IsNullOrWhiteSpace(profile))
+                    Inspect();
+                else
+                {
+                    diagnostics = "Connection failed or is unavailable. Select the active profile and installation, then inspect setup. " +
+                        "A failed mission check alone is expected when no mission is running. An endpoint may also belong to a different DCS instance.";
+                    setupSummary = "Select the active profile and inspect setup.";
+                }
+            }
+        }
+        finally { checking = false; }
+    }
+
+    private void ToggleSetup()
+    {
+        workflow.ToggleSetup();
+        if (workflow.ShowSetup && report == null && !string.IsNullOrWhiteSpace(profile)) Inspect();
+    }
+
+    private void BrowseProfile()
+    {
+        using var dialog = new FolderBrowserDialog { Description = "Select the active DCS Saved Games profile", UseDescriptionForTitle = true };
+        if (dialog.ShowDialog() == DialogResult.OK)
+        {
+            profile = dialog.SelectedPath;
+            ProfileEdited();
+        }
+    }
+
+    private void ProfileEdited()
+    {
+        profileSource = connectedProfile != null &&
+            !string.Equals(Path.TrimEndingDirectorySeparator(profile.Trim()), connectedProfile, StringComparison.OrdinalIgnoreCase)
+            ? "Warning: this profile differs from the connected GUI profile."
+            : "Manually selected. Verify it belongs to the running DCS instance.";
+        report = null;
+        setupSummary = "Location changed; inspect setup again.";
+    }
+
+    private void InstallationEdited()
+    {
+        installationSource = "Manually entered. Verify it belongs to the chosen profile.";
+        report = null;
+        setupSummary = "Location changed; inspect setup again.";
+    }
+
+    private void BrowseInstallation()
+    {
+        using var dialog = new FolderBrowserDialog { Description = "Select the DCS installation folder", UseDescriptionForTitle = true };
+        if (dialog.ShowDialog() == DialogResult.OK)
+        {
+            installation = dialog.SelectedPath;
+            InstallationEdited();
+        }
+    }
+
+    private void Inspect()
+    {
+        report = null;
+        try
+        {
+            inspectedProfile = profile.Trim();
+            inspectedInstallation = installation.Trim();
+            report = Setup.Inspect(inspectedProfile, inspectedInstallation, HooksDirectory);
+            diagnostics = string.Join("\n\n", report.Messages);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            diagnostics = $"Inspection failed: {ex.Message}";
+            setupSummary = "Inspection failed; see diagnostic details.";
+        }
+    }
+
+    private void Repair()
+    {
+        if (report == null) return;
+        if (profile.Trim() != inspectedProfile || installation.Trim() != inspectedInstallation)
+        {
+            MessageBox.Show("The selected paths changed. Inspect the setup again.", "Setup changed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Inspect();
+            return;
+        }
+        var paths = string.Join("\n", report.Changes.Select(c => c.Path));
+        if (MessageBox.Show(
+            $"Change these files?\n\n{paths}\n\nExisting files will be backed up beside the originals. " +
+            "The mission loader runs before DCS sanitization. These hooks allow any local process to execute Lua in DCS without authentication. " +
+            "Use only on a trusted computer. DCS may need administrator permission to modify its installation.",
+            "Confirm DCS setup changes", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        try
+        {
+            Setup.Apply(report.Changes);
+            MessageBox.Show("Setup changes applied. Restart DCS, start a mission for mission data, then check the connection again.",
+                "Restart DCS", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Inspect();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            MessageBox.Show($"Repair did not complete: {ex.Message}\nSome files may already have changed; backups are beside existing files. Inspect again.",
+                "Repair failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Inspect();
+        }
+    }
+
+    private void Uninstall()
+    {
+        report = null;
+        setupSummary = "Uninstall review prepared; see diagnostic details.";
+        try
+        {
+            var uninstall = Setup.InspectUninstall(profile.Trim(), HooksDirectory, installation.Trim(), removeMissionLoader);
+            diagnostics = string.Join("\n\n", uninstall.Messages);
+            if (uninstall.Changes.Count == 0)
+            {
+                setupSummary = "No recognized components can be removed; see diagnostic details.";
+                MessageBox.Show("No recognized miner components can be removed. Open See more for details.",
+                    "Uninstall miner hooks", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            var paths = string.Join("\n", uninstall.Changes.Select(c => $"{(c.Updated == null ? "Remove" : "Edit")}: {c.Path}"));
+            var scriptWarning = removeMissionLoader
+                ? "The mission loader is shared by all profiles using this DCS installation; removing it disables the miner mission hook for those profiles too. "
+                : "MissionScripting.lua will not be changed; its miner loader remains. Other loaders may fail when the hook is removed. ";
+            if (MessageBox.Show(
+                $"Apply these uninstall changes?\n\n{paths}\n\nExisting files will be backed up beside the originals. " +
+                scriptWarning + "Pelican will not be changed. Modified or unrecognized files will be kept; open See more for anything requiring manual removal.",
+                "Confirm uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            Setup.Apply(uninstall.Changes);
+            report = null;
+            setupSummary = "Selected components removed. Restart DCS and inspect setup again.";
+            MessageBox.Show("Selected components removed. Restart DCS to stop any hooks already running. Open See more for components that were kept.",
+                "Restart DCS", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            report = null;
+            setupSummary = "Uninstall failed; see the error message and inspect setup again.";
+            MessageBox.Show($"Uninstall did not complete: {ex.Message}\nSome files may already have changed; backups are beside existing files. Inspect again.",
+                "Uninstall failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+}

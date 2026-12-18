@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.WindowsForms" Version="10.0.120" />
+    <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\pelicanHooks\PelicanDataMinerGameGUI.lua" Link="Hooks\PelicanDataMinerGameGUI.lua" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\pelicanHooks\PelicanDataMinerMission.lua" Link="Hooks\PelicanDataMinerMission.lua" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="..\legacy\customDataSets\UnitOperators.json" LogicalName="Extractor.OperatorData.UnitOperators.json" />
+    <EmbeddedResource Include="..\legacy\customDataSets\UnitOperatorsMods.json" LogicalName="Extractor.OperatorData.UnitOperatorsMods.json" />
+  </ItemGroup>
+</Project>
