@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mariana Islands WWII — 3D Point Cloud</title>
+  <script src="https://cdn.plot.ly/plotly-2.20.0.min.js"></script>
+  <style>
+    html,body{height:100%;margin:0;font-family:Arial,Helvetica,sans-serif}
+    #controls{position:fixed;left:8px;top:8px;z-index:10;background:rgba(255,255,255,0.95);padding:8px;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+    #plot{width:100%;height:100%}
+    button.type-btn{margin:3px;padding:6px 8px;border:none;border-radius:4px;cursor:pointer;color:#fff}
+    #reset{margin-top:6px;padding:6px 8px}
+  </style>
+</head>
+<body>
+  <div id="controls">
+    <div><strong>MarianaIslandsWWII — Point Cloud</strong></div>
+    <div id="legend"></div>
+    <div style="margin-top:6px">
+      <button id="reset">Show All</button>
+      <label style="margin-left:8px;display:inline-flex;align-items:center;font-size:12px">Z × <span id="zExValue" style="margin:0 6px;min-width:36px;display:inline-block;text-align:center">1.0</span>
+        <input id="zExSlider" type="range" min="1" max="2.5" step="0.1" value="1" style="vertical-align:middle">
+      </label>
+    </div>
+    <div style="font-size:12px;margin-top:6px;color:#333">Tip: serve the repo with a static server and open this page.</div>
+  </div>
+  <div id="plot"></div>
+
+  <script>
+    const DATA_URL = '../spawnPointsDump/Afghanistan.json';
+
+    // default layout (defined before fetch so UI handlers can access it)
+    // start with a manual 1:1:1 aspectratio, will be replaced by computedAspect after loading data
+    let computedAspect = null;
+    let layout = {
+      scene: { xaxis:{title:'X'}, yaxis:{title:'Y'}, zaxis:{title:'Z'}, aspectmode: 'manual', aspectratio: { x:1, y:1, z:1 } },
+      margin: {l:0,r:0,b:0,t:0}
+    };
+
+    function colorForIndex(i){
+      const palette = ['#4363d8','#3cb44b','#e6194b','#f58231','#911eb4','#46f0f0','#f032e6','#bcf60c','#fabebe','#008080'];
+      return palette[i % palette.length];
+    }
+
+    fetch(DATA_URL).then(r=>r.json()).then(raw=>{
+      const xs=[], ys=[], zs=[], types=[];
+      raw.forEach(obj=>{
+        if(!obj.coords || obj.coords.length<3) return;
+        xs.push(obj.coords[0]);
+        ys.push(obj.coords[1]);
+        zs.push(obj.coords[2]);
+        types.push(obj.BRtype || 'Unknown');
+      });
+
+      const uniqueTypes = [...new Set(types)];
+      const typeToColor = {};
+      uniqueTypes.forEach((t,i)=> typeToColor[t] = colorForIndex(i));
+      const colors = types.map(t=>typeToColor[t]);
+
+      // compute data ranges and normalized aspect ratio (largest range -> 1)
+      let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity,zmin=Infinity,zmax=-Infinity;
+      for(let i=0;i<xs.length;i++){
+        const x = xs[i], y = ys[i], z = zs[i];
+        if(x < xmin) xmin = x; if(x > xmax) xmax = x;
+        if(y < ymin) ymin = y; if(y > ymax) ymax = y;
+        if(z < zmin) zmin = z; if(z > zmax) zmax = z;
+      }
+      const dx = (xmax - xmin) || 1;
+      const dy = (ymax - ymin) || 1;
+      const dz = (zmax - zmin) || 1;
+      const maxd = Math.max(dx,dy,dz);
+      computedAspect = { x: dx / maxd, y: dy / maxd, z: dz / maxd };
+      // apply computed aspectratio to layout
+      layout.scene.aspectmode = 'manual';
+      layout.scene.aspectratio = computedAspect;
+
+      const traceAll = {
+        x: xs, y: ys, z: zs,
+        mode: 'markers',
+        type: 'scatter3d',
+        marker: { size: 3, color: colors, opacity: 0.85 },
+        text: types,
+        hovertemplate: 'x: %{x}<br>y: %{y}<br>z: %{z}<br>type: %{text}<extra></extra>'
+      };
+
+      Plotly.newPlot('plot', [traceAll], layout);
+
+      const legend = document.getElementById('legend');
+      uniqueTypes.forEach(t=>{
+        const btn = document.createElement('button');
+        btn.className = 'type-btn';
+        btn.style.background = typeToColor[t];
+        btn.textContent = t;
+        btn.onclick = ()=> filterType(t);
+        legend.appendChild(btn);
+      });
+
+      document.getElementById('reset').onclick = ()=> Plotly.react('plot', [traceAll], layout);
+
+      const toggleBtn = document.getElementById('toggleAspect');
+      if(toggleBtn){
+        toggleBtn.onclick = ()=>{
+          console.log('toggleAspect clicked');
+          const current = layout.scene && layout.scene.aspectmode ? layout.scene.aspectmode : 'manual';
+          if(current === 'manual'){
+            // switch to automatic aspect handling
+            layout.scene.aspectmode = 'auto';
+            toggleBtn.textContent = 'Aspect: auto';
+            Plotly.relayout('plot', {'scene.aspectmode': 'auto'}).catch(e=>console.warn(e));
+          } else {
+            // switch to manual using computedAspect (fallback to 1:1:1)
+            const aspect = computedAspect || { x:1, y:1, z:1 };
+            layout.scene.aspectmode = 'manual';
+            layout.scene.aspectratio = aspect;
+            toggleBtn.textContent = 'Aspect: manual';
+            Plotly.relayout('plot', {
+              'scene.aspectmode': 'manual',
+              'scene.aspectratio.x': aspect.x,
+              'scene.aspectratio.y': aspect.y,
+              'scene.aspectratio.z': aspect.z
+            }).catch(e=>console.warn(e));
+          }
+        };
+      } else {
+        console.warn('toggleAspect button not found');
+      }
+
+      // Z-exaggeration slider
+      const zSlider = document.getElementById('zExSlider');
+      const zExValue = document.getElementById('zExValue');
+      if(zSlider && zExValue){
+        zExValue.textContent = parseFloat(zSlider.value).toFixed(1);
+        zSlider.oninput = ()=>{
+          const factor = parseFloat(zSlider.value);
+          zExValue.textContent = factor.toFixed(1);
+          const baseZ = (computedAspect && computedAspect.z) ? computedAspect.z : (layout.scene && layout.scene.aspectratio && layout.scene.aspectratio.z ? layout.scene.aspectratio.z : 1);
+          const newZ = baseZ * factor;
+          // update layout and plot
+          if(!layout.scene) layout.scene = {};
+          if(!layout.scene.aspectratio) layout.scene.aspectratio = { x:1, y:1, z:1 };
+          layout.scene.aspectratio.z = newZ;
+          Plotly.relayout('plot', {
+            'scene.aspectratio.z': newZ
+          }).catch(e=>console.warn(e));
+        };
+      } else {
+        console.warn('Z exaggeration controls not found');
+      }
+
+      function filterType(type){
+        const fx = [], fy = [], fz = [], fcol = [];
+        for(let i=0;i<types.length;i++){
+          if(types[i]===type){ fx.push(xs[i]); fy.push(ys[i]); fz.push(zs[i]); fcol.push(typeToColor[type]); }
+        }
+        const trace = { x:fx, y:fy, z:fz, mode:'markers', type:'scatter3d', marker:{size:4,color:fcol,opacity:0.9} };
+        Plotly.react('plot', [trace], layout);
+      }
+    }).catch(err=>{
+      document.body.innerHTML = '<div style="padding:20px;color:#900">Failed to load data. Make sure you serve the repo with a static server. Error: '+(err.message||err)+'</div>';
+      console.error(err);
+    });
+  </script>
+</body>
+</html>

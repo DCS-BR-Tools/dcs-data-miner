@@ -10,25 +10,24 @@ const extractMap = {
   BR_units_planes: "UnitPlanes",
   BR_units_helicopters: "UnitHelicopters",
   BR_units_ships: "UnitShips",
-  BR_units_static_Fortifications: "UnitFortifications",
-  BR_units_static_Warehouses: "UnitWarehouses",
-  BR_units_cargo: "UnitCargo",
-  BR_units_static_Heliports: "UnitHeliports",
-  // 'BR_templates': "Templates",
-  // 'BR_templates_mod': 'TemplatesCustom',
+  // BR_units_static_Fortifications: "UnitFortifications",
+  // BR_units_static_Warehouses: "UnitWarehouses",
+  // BR_units_cargo: "UnitCargo",
+  // BR_units_static_Heliports: "UnitHeliports",
+  // BR_templates: "Templates",
+  // BR_templates_mod: "TemplatesCustom",
   // 'BR_layouts': 'Layouts',
   BR_airbases: "TheatersAirbases",
 };
 
 const extractMods = {
-  BR_units_cars_mod: "UnitCars",
-  BR_units_planes_mod: "UnitPlanes",
-  BR_units_ships_mod: "UnitShips",
-  BR_units_helicopters_mod: "UnitHelicopters",
-  BR_units_cargo_mod: "UnitCargo",
-  BR_units_static_Fortifications_mod: "UnitFortifications",
+  // BR_units_cars_mod: "UnitCars",
+  //BR_units_planes_mod: "UnitPlanes",
+  // BR_units_ships_mod: "UnitShips",
+  //BR_units_helicopters_mod: "UnitHelicopters",
+  // BR_units_cargo_mod: "UnitCargo",
+  // BR_units_static_Fortifications_mod: "UnitFortifications",
 };
-
 
 async function run() {
   await mongo.connect();

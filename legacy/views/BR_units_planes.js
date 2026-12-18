@@ -1,5 +1,4 @@
 const { pipelineVanillaOnlyFilter } = require('../viewsUtils')
-
 const basePipeline = [
   {
     '$project': {
@@ -21,26 +20,14 @@ const basePipeline = [
         'modulation': '$HumanRadio.modulation',
       },
       'ammoType': '$ammo_type_default',
-      'maxAlt': '$H_stat_max',
-      'cruiseSpeed': '$V_max_cruise',
+      'maxAlt': '$H_max',
+      'cruiseSpeed': '$V_opt',
       'shape': '$Shape',
       'height': 1,
       'length': 1,
-      'width': '$rotor_diameter',
-      'callsigns': 1
+      'width': '$wing_span',
+      'callsigns': 1,
     }
-  }, {
-    '$lookup': {
-      'from': 'UnitOperators',
-      'localField': 'type',
-      'foreignField': 'type',
-      'as': 'operators'
-    }
-  }, {
-    '$unwind': {
-      'path': '$operators',
-      'preserveNullAndEmptyArrays': true
-    },
   }, {
     '$project': {
       '_id': 0,
@@ -62,7 +49,8 @@ const basePipeline = [
       'panelRadio': 1,
       'radio': 1,
       'ammoType': 1,
-      'operators':  { '$ifNull': [ "$operators.operators", {}]},
+      'inheriteCommonCallnames': 1,
+      'specificCallnames': 1,
       'maxAlt': 1,
       'cruiseSpeed': 1,
       'shape': 1,
@@ -87,6 +75,6 @@ const pipeline = [
 module.exports = {
   basePipeline,
   pipeline,
-  collection: "Helicopters",
-  name: "BR_units_helicopters",
+  collection: 'Planes',
+  name: 'BR_units_planes',
 };

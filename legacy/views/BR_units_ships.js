@@ -15,25 +15,12 @@ const basePipeline = [
       'threatRange':'$ThreatRange'
     }
   }, {
-    '$lookup': {
-      'from': 'UnitOperators',
-      'localField': 'type',
-      'foreignField': 'type',
-      'as': 'operators'
-    }
-  }, {
-    '$unwind': {
-      'path': '$operators',
-     'preserveNullAndEmptyArrays': true
-    }
-  }, {
     '$project': {
       '_id': 0,
       'type': 1,
       'displayName': 1,
       'categories': 1,
       'module': 1,
-      'operators':  { '$ifNull': [ "$operators.operators", {}]},
       'shape': 1,
       'helicopterStorage': 1,
       'planeStorage': 1,
